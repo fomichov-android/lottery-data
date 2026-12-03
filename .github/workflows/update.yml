@@ -1,0 +1,84 @@
+name: Update draws and publish
+
+on:
+  schedule:
+    # Каждые 3 часа на нестандартной минуте (в :00/:30 GitHub чаще задерживает запуски).
+    # Скрипты идемпотентны: если новых тиражей нет, ничего не меняется и публикации нет.
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: update-draws
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Unit tests
+        run: python -m unittest discover -s tools -v
+      - name: Update Ukraine Super Loto
+        id: ua
+        continue-on-error: true
+        run: python tools/update_ua.py
+      - name: Update Turkey Super Loto
+        id: tr
+        continue-on-error: true
+        run: python tools/update_tr.py
+      - name: Commit changes
+        id: commit
+        run: |
+          git add public
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No changes."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update draws"
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Fail if an updater failed
+        if: steps.ua.outcome == 'failure' || steps.tr.outcome == 'failure'
+        run: |
+          echo "UA: ${{ steps.ua.outcome }}, TR: ${{ steps.tr.outcome }}"
+          exit 1
+
+  deploy:
+    needs: update
+    # Публикуем после новых тиражей, при ручном запуске и при push в main
+    if: >-
+      always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+      || needs.update.outputs.changed == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+      - id: deployment
+        uses: actions/deploy-pages@v4
