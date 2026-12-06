@@ -22,6 +22,7 @@ jobs:
       contents: write
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
+      stale: ${{ steps.site.outputs.stale }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -51,6 +52,21 @@ jobs:
             git push
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Check published site
+        id: site
+        run: |
+          # Сайт мог остаться старым, если прошлая публикация упала (новых тиражей в этом запуске
+          # нет, и без этой проверки сайт не обновился бы до следующего тиража). Сравниваем файлы
+          # на сайте с репозиторием; если отличаются или сайт недоступен — публикуем заново.
+          stale=false
+          for f in superloto_ua.csv superloto_tr.csv; do
+            if ! curl -fsSL --retry 3 -o /tmp/live.csv "https://data.fomichovapps.com/$f?run=$GITHUB_RUN_ID" \
+              || ! cmp -s /tmp/live.csv "public/$f"; then
+              echo "$f на сайте устарел"
+              stale=true
+            fi
+          done
+          echo "stale=$stale" >> "$GITHUB_OUTPUT"
       - name: Fail if an updater failed
         if: steps.ua.outcome == 'failure' || steps.tr.outcome == 'failure'
         run: |
@@ -59,10 +75,10 @@ jobs:
 
   deploy:
     needs: update
-    # Публикуем после новых тиражей, при ручном запуске и при push в main
+    # Публикуем после новых тиражей, если сайт отстал от репозитория, при ручном запуске и при push в main
     if: >-
       always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-      || needs.update.outputs.changed == 'true')
+      || needs.update.outputs.changed == 'true' || needs.update.outputs.stale == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -71,14 +87,30 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: main
       - uses: actions/configure-pages@v6
+      # Имя с номером попытки: при «Re-run failed jobs» иначе появляются два артефакта
+      # github-pages, и deploy-pages падает с «Multiple artifacts»
       - uses: actions/upload-pages-artifact@v5
         with:
           path: public
+          name: github-pages-${{ github.run_attempt }}
+      # deploy-pages иногда не находит только что загруженный артефакт (сбой 06.12.2026) —
+      # даём ему вторую попытку через минуту
       - id: deployment
+        continue-on-error: true
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - name: Wait before retry
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
