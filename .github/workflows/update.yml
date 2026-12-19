@@ -38,6 +38,10 @@ jobs:
         id: tr
         continue-on-error: true
         run: python tools/update_tr.py
+      - name: Update Turkey Çılgın Sayısal Loto
+        id: sayisal
+        continue-on-error: true
+        run: python tools/update_sayisal.py
       - name: Commit changes
         id: commit
         run: |
@@ -59,7 +63,7 @@ jobs:
           # нет, и без этой проверки сайт не обновился бы до следующего тиража). Сравниваем файлы
           # на сайте с репозиторием; если отличаются или сайт недоступен — публикуем заново.
           stale=false
-          for f in superloto_ua.csv superloto_tr.csv; do
+          for f in superloto_ua.csv superloto_tr.csv sayisal_tr.csv; do
             if ! curl -fsSL --retry 3 -o /tmp/live.csv "https://data.fomichovapps.com/$f?run=$GITHUB_RUN_ID" \
               || ! cmp -s /tmp/live.csv "public/$f"; then
               echo "$f на сайте устарел"
@@ -68,9 +72,9 @@ jobs:
           done
           echo "stale=$stale" >> "$GITHUB_OUTPUT"
       - name: Fail if an updater failed
-        if: steps.ua.outcome == 'failure' || steps.tr.outcome == 'failure'
+        if: steps.ua.outcome == 'failure' || steps.tr.outcome == 'failure' || steps.sayisal.outcome == 'failure'
         run: |
-          echo "UA: ${{ steps.ua.outcome }}, TR: ${{ steps.tr.outcome }}"
+          echo "UA: ${{ steps.ua.outcome }}, TR: ${{ steps.tr.outcome }}, Sayısal: ${{ steps.sayisal.outcome }}"
           exit 1
 
   deploy:
