@@ -1,0 +1,37 @@
+name: Evening draw
+
+# GitHub запускает расписание с опозданием на часы и часть запусков пропускает. Поэтому стартуем
+# заранее, ждём тираж (21:30 по Турции = 18:30 UTC) внутри задания и, как только результат
+# опубликован, запускаем обычный update.yml. Лишние запуски видят, что тираж уже есть, и выходят.
+on:
+  schedule:
+    - cron: "11,41 15-20 * * 0-4,6"
+  workflow_dispatch:
+
+concurrency:
+  group: evening-draw
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Wait for the draw
+        id: wait
+        run: python -u tools/lotobak.py --wait
+      - name: Start the update
+        if: steps.wait.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run update.yml --repo "$GITHUB_REPOSITORY" --ref main

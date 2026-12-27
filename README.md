@@ -5,14 +5,25 @@ Public lottery draw results used by the Super Loto Generator app.
 | File | Lottery | Source |
 |------|---------|--------|
 | [`public/superloto_ua.csv`](public/superloto_ua.csv) | Super Loto 6/52 (Ukraine) | unl.ua |
-| [`public/superloto_tr.csv`](public/superloto_tr.csv) | Süper Loto 6/60 (Türkiye) | lotteryextreme.com |
-| [`public/sayisal_tr.csv`](public/sayisal_tr.csv) | Çılgın Sayısal Loto 6/90 + Joker + SuperStar (Türkiye) | lotteryextreme.com |
+| [`public/superloto_tr.csv`](public/superloto_tr.csv) | Süper Loto 6/60 (Türkiye) | lotobak.com.tr, fallback and cross-check: lotteryextreme.com |
+| [`public/sayisal_tr.csv`](public/sayisal_tr.csv) | Çılgın Sayısal Loto 6/90 + Joker + SuperStar (Türkiye) | lotobak.com.tr, fallback and cross-check: lotteryextreme.com |
 
 Published at `https://data.fomichovapps.com/<file>` (GitHub Pages).
 
 A scheduled workflow (`.github/workflows/update.yml`) runs every 3 hours, appends new draws
 (newest first, right after the header), commits with the built-in `GITHUB_TOKEN` and redeploys Pages.
 No personal access tokens are used.
+
+Turkish draws take place at 21:30 (UTC+3). `.github/workflows/evening.yml` starts before the draw, waits for
+the result and then runs `update.yml`, so results are normally published the same evening. A draw is
+accepted only if two requests a minute apart return the same complete numbers and all format, range and
+numbering checks pass. The next runs compare it with lotteryextreme.com and fail if the numbers differ.
+
+## Attribution
+
+Turkish results: Kaynak: [Lotobak](https://www.lotobak.com.tr/) (lotobak.com.tr) · Resmi veri: Milli Piyango
+Online (Sisal Şans). Data licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: numbers
+are sorted and converted to CSV.
 
 Local run (Python 3.10+, standard library only):
 

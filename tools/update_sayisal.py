@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append new Turkish Çılgın Sayısal Loto (6/90 + Joker + SuperStar) draws from lotteryextreme.com
+"""Append new Turkish Çılgın Sayısal Loto (6/90 + Joker + SuperStar) draws from lotobak.com.tr (fast) or lotteryextreme.com (fallback)
 to public/sayisal_tr.csv.
 
 Standard library only. Usage:
@@ -23,6 +23,8 @@ import time
 import urllib.error
 import urllib.request
 
+import lotobak
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.path.normpath(os.path.join(HERE, "..", "public", "sayisal_tr.csv"))
 DRAW_URL = "https://www.lotteryextreme.com/turkey/sayisal-loto({date})"
@@ -37,6 +39,9 @@ RETRIES = 3
 RETRY_PAUSE = 5
 REQUEST_INTERVAL = 2.0  # не чаще одного запроса к сайту раз в 2 секунды
 
+LOTOBAK_GAME = "cilgin-sayisal-loto"
+LOTOBAK_EXTRAS = ("Joker", "SüperStar")
+
 HEADER = "Draw;Year;Date;N1;N2;N3;N4;N5;N6;Joker;SuperStar"
 BALL_MIN, BALL_MAX, PICK = 1, 90, 6
 FIELDS = 3 + PICK + 2
@@ -44,7 +49,7 @@ FIELDS = 3 + PICK + 2
 TR_TZ = dt.timezone(dt.timedelta(hours=3), "TRT")
 # Регулярные дни тиражей: понедельник, среда, суббота (date.weekday())
 DRAW_WEEKDAYS = {0, 2, 5}
-# Сегодняшний тираж (21:30) запрашиваем только после 23:00 по Турции
+# Сегодняшний тираж (21:30) запрашиваем у lotteryextreme только после 23:00 по Турции
 TODAY_CUTOFF_HOUR = 23
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -344,6 +349,39 @@ def collect_new_draws(last_number, last_date, now_tr, fetch_page):
     return draws
 
 
+def fast_draws(last_number, last_date, now_tr, request=http_request, sleep=time.sleep):
+    """Новые тиражи из lotobak.com.tr; [] — нет новых или источник подвёл (тогда спросим lotteryextreme)."""
+    try:
+        draws = lotobak.new_draws(LOTOBAK_GAME, last_date, now_tr, request, LOTOBAK_EXTRAS, sleep)
+        validate_new_draws(last_number, last_date, draws)
+    except (lotobak.LotobakError, UpdateError) as e:
+        print(f"WARNING: lotobak: {e}")
+        return []
+    print(f"lotobak: new draws {[d.isoformat() for _, d, _ in draws]}")
+    return draws
+
+
+def cross_check(row, now_tr, fetch_page):
+    """Сверить последний тираж архива с независимым источником, когда тот его опубликует.
+
+    Расхождение — ошибка (workflow упадёт и придёт письмо). Недоступность сайта — только предупреждение.
+    """
+    number, date, balls = row
+    if date >= now_tr.date():
+        return
+    try:
+        parsed = parse_draw_page(fetch_page(date), expected_date=date)
+    except UpdateError as e:
+        print(f"WARNING: cross-check of {date} skipped: {e}")
+        return
+    if parsed is None:
+        print(f"Cross-check of {date}: not published by lotteryextreme yet")
+    elif parsed != (number, date, balls):
+        raise UpdateError(f"Sources differ for {date}: archive #{number} {balls}, lotteryextreme {parsed}")
+    else:
+        print(f"Cross-check of {date}: OK")
+
+
 def run_check(path):
     rows = validate_archive(read_data(path))
     years = {}
@@ -354,7 +392,7 @@ def run_check(path):
     return 0
 
 
-def run_update(dry_run, now_tr=None, fetch_page=None, text=None, path=DATA_FILE):
+def run_update(dry_run, now_tr=None, fetch_page=None, text=None, path=DATA_FILE, fast=fast_draws):
     if text is None:
         text = read_data(path)
     rows = validate_archive(text)
@@ -363,8 +401,9 @@ def run_update(dry_run, now_tr=None, fetch_page=None, text=None, path=DATA_FILE)
 
     now_tr = now_tr or dt.datetime.now(TR_TZ)
     fetch_page = fetch_page or SitePoller().fetch
-    draws = collect_new_draws(last_number, last_date, now_tr, fetch_page)
+    draws = fast(last_number, last_date, now_tr) or collect_new_draws(last_number, last_date, now_tr, fetch_page)
     if not draws:
+        cross_check(rows[0], now_tr, fetch_page)
         print("No new draws, nothing to do.")
         return 0
 

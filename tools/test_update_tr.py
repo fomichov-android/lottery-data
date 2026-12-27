@@ -166,7 +166,7 @@ class CollectTest(unittest.TestCase):
         day = d("2026-12-03")
         out = io.StringIO()
         with redirect_stdout(out):
-            code = tr.run_update(True, now_tr=tr_time("2026-12-04T09:00"),
+            code = tr.run_update(True, fast=lambda *a: [], now_tr=tr_time("2026-12-04T09:00"),
                                  fetch_page=lambda x: self.page(145, x, [1, 2, 3, 4, 5, 6]) if x == day else None,
                                  text=read_archive())
         self.assertEqual(code, 0)

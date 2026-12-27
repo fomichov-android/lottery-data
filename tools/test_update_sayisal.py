@@ -109,7 +109,7 @@ class CollectTest(unittest.TestCase):
         day = d("2026-01-10")
         out = io.StringIO()
         with redirect_stdout(out):
-            code = sy.run_update(True, now_tr=tr_time("2026-01-11T09:00"),
+            code = sy.run_update(True, fast=lambda *a: [], now_tr=tr_time("2026-01-11T09:00"),
                                  fetch_page=lambda x: self.page(4, x, [1, 2, 3, 4, 5, 90], 7, 5) if x == day else None,
                                  text=SAMPLE)
         self.assertEqual(code, 0)
@@ -118,7 +118,7 @@ class CollectTest(unittest.TestCase):
     def test_joker_equal_to_main_ball_rejected(self):
         day = d("2026-01-10")
         with redirect_stdout(io.StringIO()), self.assertRaises(sy.UpdateError):
-            sy.run_update(True, now_tr=tr_time("2026-01-11T09:00"),
+            sy.run_update(True, fast=lambda *a: [], now_tr=tr_time("2026-01-11T09:00"),
                           fetch_page=lambda x: self.page(4, x, [1, 2, 3, 4, 5, 90], 5, 5) if x == day else None,
                           text=SAMPLE)
 
