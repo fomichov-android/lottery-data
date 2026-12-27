@@ -95,6 +95,18 @@ class FastDrawsTest(QuietTest):
         self.assertEqual(tr.fast_draws(*LAST, NOW, request=down, sleep=lambda s: None), [])
 
 
+    def test_today_taken_from_its_own_page_when_list_is_stale(self):
+        def request(url, **k):
+            return json.dumps({"draw": NEW}).encode() if url.endswith("/2026-12-24/") else body(OLD)
+        self.assertEqual(tr.fast_draws(*LAST, NOW, request=request, sleep=lambda s: None),
+                         [(154, d("2026-12-24"), [13, 33, 41, 43, 51, 53])])
+
+    def test_page_with_other_date_ignored(self):
+        def request(url, **k):
+            return json.dumps({"draw": OLD}).encode() if url.endswith("/2026-12-24/") else body(OLD)
+        self.assertEqual(tr.fast_draws(*LAST, NOW, request=request, sleep=lambda s: None), [])
+
+
 class CrossCheckTest(QuietTest):
     row = (144, d("2026-12-01"), [2, 18, 25, 29, 34, 42])
     now = at("2026-12-02T09:00")
@@ -119,7 +131,9 @@ class WaitTest(QuietTest):
         def sleep(seconds):
             clock[0] += dt.timedelta(seconds=seconds)
 
-        def request(*a, **k):
+        def request(url, **k):
+            if url.endswith("-27/"):
+                return None  # отдельной страницы тиража ещё нет
             return answers.pop(0) if len(answers) > 1 else answers[0]
         return lb.wait_for_draw(lambda: clock[0], sleep, request), clock[0]
 

@@ -34,4 +34,18 @@ jobs:
         if: steps.wait.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run update.yml --repo "$GITHUB_REPOSITORY" --ref main
+        run: |
+          # update.yml работает на другом сервере и может ещё получать старый ответ источника:
+          # проверяем, что тираж попал в архив, иначе запускаем снова
+          today=$(TZ=Europe/Istanbul date +%F)
+          for attempt in 1 2 3 4 5; do
+            gh workflow run update.yml --repo "$GITHUB_REPOSITORY" --ref main
+            sleep 240
+            git pull -q --ff-only
+            if grep -q ";$today;" public/superloto_tr.csv public/sayisal_tr.csv; then
+              echo "Draw of $today is in the archive (attempt $attempt)"
+              exit 0
+            fi
+          done
+          echo "Draw of $today did not get into the archive"
+          exit 1

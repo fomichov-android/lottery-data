@@ -60,11 +60,30 @@ def parse_draws(body, now_tr, extras=()):
     return sorted(draws, key=lambda d: d[1])
 
 
+def load_draws(game, now_tr, request, extras=()):
+    """Последние тиражи игры; если сегодняшнего в общем списке ещё нет — спрашиваем его отдельно.
+
+    Ответы API кешируются по регионам: 27.12.2026 один сервер GitHub уже видел тираж, а другой
+    ещё больше десяти минут получал старый список. У страницы тиража свой кеш, он часто свежее.
+    """
+    url = API_URL.format(game=game)
+    draws = parse_draws(request(url, headers=HEADERS), now_tr, extras)
+    today = now_tr.date()
+    if now_tr >= dt.datetime.combine(today, DRAW_TIME, TR_TZ) and all(d[1] != today for d in draws):
+        body = request(f"{url}{today.isoformat()}/", headers=HEADERS, not_found_ok=True)
+        if body is not None:
+            try:
+                single = json.dumps({"draws": [json.loads(body)["draw"]]})
+            except (KeyError, TypeError, ValueError) as e:
+                raise LotobakError(f"unexpected response: {type(e).__name__}: {e}") from None
+            draws += [d for d in parse_draws(single, now_tr, extras) if d[1] == today]
+    return draws
+
+
 def new_draws(game, last_date, now_tr, request, extras=(), sleep=time.sleep):
     """Тиражи новее last_date. Если они есть, запрашиваем второй раз и сверяем."""
     def load():
-        body = request(API_URL.format(game=game), headers=HEADERS)
-        return [d for d in parse_draws(body, now_tr, extras) if d[1] > last_date]
+        return [d for d in load_draws(game, now_tr, request, extras) if d[1] > last_date]
 
     draws = load()
     if draws:
@@ -104,8 +123,7 @@ def wait_for_draw(now, sleep, request=None):
     request = request or module.http_request
     while now() < end:
         try:
-            draws = parse_draws(request(API_URL.format(game=module.LOTOBAK_GAME), headers=HEADERS),
-                                now(), module.LOTOBAK_EXTRAS)
+            draws = load_draws(module.LOTOBAK_GAME, now(), request, module.LOTOBAK_EXTRAS)
             if draws and draws[-1][1] == today:
                 print(f"{now():%H:%M} TRT: draw of {today} is published")
                 return True
