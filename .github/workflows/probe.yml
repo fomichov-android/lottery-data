@@ -1,4 +1,4 @@
-name: Probe evening update
+name: Probe cache headers
 on:
   push:
     branches: ["probe/evening"]
@@ -6,13 +6,16 @@ permissions:
   contents: read
 jobs:
   probe:
+    strategy:
+      matrix:
+        n: [1, 2, 3, 4]
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
       - run: |
-          set -o pipefail
-          python3 -u tools/lotobak.py --wait 2>&1 | tee w.txt
-          python3 -u tools/update_tr.py --dry-run 2>&1 | tee u.txt
-          echo "::notice title=wait::$(tail -4 w.txt | tr '\n' '|')"
-          echo "::notice title=update $(date -u +%H:%M:%S)::$(tr '\n' '|' < u.txt)"
+          B=https://www.lotobak.com.tr/api/v1/sonuclar/super-loto
+          for u in "$B/" "$B/2026-12-27/" "$B/2026-12-28/" https://www.lotobak.com.tr/veri/latest.json; do
+            echo "URL $u $(date -u +%T)"
+            curl -sS -A lottery-data-updater -D - -o b.txt "$u" | grep -iE '^(HTTP|cache-control|age|cf-|x-vercel|x-cache|expires|vary|cdn|server|retry)'
+            grep -oE '"(fetchedAt|date|error)":"?[^,]*' b.txt | head -2
+          done
