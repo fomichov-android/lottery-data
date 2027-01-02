@@ -221,27 +221,29 @@ def validate_balls(balls, context):
         raise UpdateError(f"Balls (with Joker) are not unique: {context!r}")
 
 
-def split_csv(text):
+def split_csv(text, header=HEADER):
     """Вернуть (строки данных) файла; проверить заголовок, UTF-8 без BOM, LF."""
     if text.startswith("﻿"):
         raise UpdateError("CSV must be UTF-8 without BOM")
     if "\r" in text:
         raise UpdateError("CSV must use LF line endings")
     lines = text.split("\n")
-    if lines[0] != HEADER:
-        raise UpdateError(f"CSV header must be {HEADER!r}, got {lines[0]!r}")
+    if lines[0] != header:
+        raise UpdateError(f"CSV header must be {header!r}, got {lines[0]!r}")
     data = [l for l in lines[1:] if l.strip()]
     if not data:
         raise UpdateError("CSV has no draws")
     return data
 
 
-def validate_archive(text):
+def validate_archive(text, header=HEADER, partial_first_year=False):
     """Полная проверка архива: формат, даты строго по убыванию, номера в каждом году 1..N.
+
+    partial_first_year: архив начинается посреди года, поэтому самый ранний год может идти не с 1.
 
     Возвращает список (номер, дата, шары) в порядке файла (новые сверху).
     """
-    rows = [parse_line(l) for l in split_csv(text)]
+    rows = [parse_line(l) for l in split_csv(text, header)]
     for (n1, d1, _), (n2, d2, _) in zip(rows, rows[1:]):
         if d2 >= d1:
             raise UpdateError(f"Dates are not strictly descending: {d1} then {d2}")
@@ -250,11 +252,12 @@ def validate_archive(text):
         by_year.setdefault(date.year, []).append(number)
     for year, numbers in by_year.items():
         # в файле новые сверху, значит внутри года номера идут N..1
-        expected = list(range(len(numbers), 0, -1))
+        first = numbers[-1] if partial_first_year and year == min(by_year) else 1
+        expected = list(range(first + len(numbers) - 1, first - 1, -1))
         if numbers != expected:
             bad = next(i for i, (a, b) in enumerate(zip(numbers, expected)) if a != b)
             raise UpdateError(
-                f"Year {year}: draw numbers are not 1..{len(numbers)} without gaps "
+                f"Year {year}: draw numbers are not {first}..{first + len(numbers) - 1} without gaps "
                 f"(position {bad}: got {numbers[bad]}, expected {expected[bad]})"
             )
     return rows
